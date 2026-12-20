@@ -1,5 +1,7 @@
 # Split-screen co-op for No Rest for the Wicked
 
+![Split-screen session: player 2 joins player 1 in the house](docs/images/split-screen-demo.gif)
+
 Two players in the same world, on one PC, offline, with two gamepads. It combines a [BepInEx](https://github.com/BepInEx/BepInEx) mod with a [Nucleus Co-op](https://nucleus-coop.github.io/) handler.
 
 > **Written mostly by AI.** Most of the code and documentation was written by Claude (Anthropic), directed and tested in game by a human developer. Review it before you rely on it.
