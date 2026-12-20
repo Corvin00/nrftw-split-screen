@@ -1,0 +1,11 @@
+# Created on each PC: logs, backups, downloads, local paths. Never publish them.
+re-output/
+backups/
+tools/bin/
+tools/pc-settings.json
+tools/game-files-baseline.txt
+tools/bepinex-installed-files.txt
+# Build output: the DLL is never committed, attach it to a release
+mod/**/obj/
+mod/**/shipped/
+mod/**/bin/

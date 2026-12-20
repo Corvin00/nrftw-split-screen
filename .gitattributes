@@ -1,0 +1,2 @@
+# Keep every byte as is: line endings matter for the .cmd files and for the reproducible DLL.
+* -text
