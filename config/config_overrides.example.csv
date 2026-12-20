@@ -1,0 +1,4 @@
+Path,Configuration,Override
+# nrftw-local offline 2026-01-01T12:00:00+00:00
+C:/,ForceOfflineMode,true
+C:/,DataStorePath,C:/nrftw-saves/NrftwLocal-Instances

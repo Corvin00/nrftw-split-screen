@@ -1,0 +1,6 @@
+# Window of player 2: joins the world of player 1, then the player is in control
+wait-menu
+select-character coop-last
+ensure-solo-realm
+wait-host 45
+coop-start

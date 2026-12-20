@@ -1,0 +1,61 @@
+﻿NO REST FOR THE WICKED : COOP LOCALE EN ÉCRAN PARTAGÉ
+Version 0.9.12 (version portative)
+
+Deux joueurs dans le même monde, sur un seul PC, hors ligne, avec deux manettes.
+
+Documentation complète : docs\fr\DOCUMENTATION.md. Architecture technique : docs\fr\DAT.md.
+English: docs\en\DOCUMENTATION.md (user guide) and docs\en\TAD.md (technical architecture).
+
+
+CE QU'IL FAUT
+- No Rest for the Wicked acheté et installé sur Steam, avec le compte qui le possède. Steam doit être lancé.
+- La version du jeu prise en charge : buildid 22928553. Avec une autre version, l'installation s'arrête sans rien toucher.
+- Nucleus Co-op, à télécharger sur son site officiel et à extraire, par exemple dans C:\Games\NucleusCoop.
+- Windows 10 ou 11, une connexion Internet pour l'installation, deux manettes XInput (type Xbox).
+- Un PC solide : deux copies du jeu tournent en même temps (compte environ 10 Go de mémoire par copie).
+
+
+INSTALLATION
+1. Extrais tout ce dossier à un endroit fixe, par exemple C:\nrftw-local. Ne le mets pas dans le dossier du jeu.
+   Ne le déplace plus ensuite, ou relance Install.cmd après l'avoir déplacé.
+2. Double-clique Install.cmd. Il trouve le jeu et Nucleus, ou te demande où ils sont.
+3. Lance le jeu une fois, seul, par Steam. Ce premier démarrage dure plusieurs minutes. Attends le menu, puis quitte.
+4. Double-clique Create-characters.cmd. Crée un personnage dans chaque fenêtre, finis ou passe le prologue,
+   et entre une fois dans un royaume avec le joueur 1. Puis quitte les deux jeux et ferme Nucleus.
+
+
+JOUER
+Double-clique Play-coop.cmd. Dans Nucleus : choisis l'écran partagé, glisse une manette sur chaque zone, puis Play.
+Les personnages se chargent seuls, et le joueur 2 rejoint le joueur 1 dans son monde. Garde la fenêtre noire ouverte.
+Pour finir : quitte chaque jeu par le menu principal, puis ferme Nucleus.
+
+Réglages en haut de Play-coop.cmd (clic droit, Modifier) :
+- FRIENDLY_FIRE=no      mets yes pour que les joueurs puissent se blesser.
+- PLAYER2_DELAY=45      secondes d'attente du joueur 2 au menu (0 à 600).
+
+Conseillé dans les deux jeux : son en arrière-plan activé, tutoriels désactivés.
+
+
+À SAVOIR
+- Les personnages et royaumes de coop sont séparés de ta progression habituelle. Ils ne sont pas sauvegardés ailleurs : si tu
+  supprimes un royaume, il est perdu.
+- Ne quitte pas directement depuis la partie : la fenêtre du joueur 1 peut se figer. Passe par le menu principal.
+- Après une mise à jour du jeu, la coop refuse de démarrer tant que le mod n'est pas adapté.
+
+
+DÉSINSTALLER
+Double-clique Uninstall.cmd. Le jeu revient à son état d'origine ; tes sauvegardes de coop restent.
+
+
+RECOMPILER LE MOD (facultatif)
+Un seul fichier de ce dossier est un binaire : mod\NrftwLocal\bin\Release\NrftwLocal.dll. Son code source complet est dans
+mod\NrftwLocal (fichiers .cs). Tout le reste est du texte lisible (.cmd, .ps1, .js).
+Pour le recompiler toi-même, après l'étape 3 de l'installation : ferme le jeu et double-clique Rebuild.cmd.
+- Il utilise le compilateur gratuit de Microsoft (SDK .NET 8). S'il manque, il propose de le télécharger dans ce dossier (280 Mo).
+- Il a besoin d'Internet la première fois, puis installe le mod recompilé dans le jeu.
+- Il indique si le résultat est identique au fichier livré. La DLL livrée est gardée dans mod\NrftwLocal\shipped.
+
+
+CE QUE CONTIENT CE DOSSIER
+Des scripts et un mod écrits pour ce projet, avec le code source du mod. Aucun fichier du jeu, ni BepInEx (téléchargé depuis son site officiel pendant
+l'installation), ni Nucleus. Le mod ne contourne pas Steam et ne sert pas en ligne. Projet non officiel, sans lien avec Moon Studios.
