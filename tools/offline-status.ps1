@@ -34,8 +34,9 @@ if ($eff.ContainsKey('ForceOfflineMode')) {
     $b = $false
     if ([bool]::TryParse($eff['ForceOfflineMode'], [ref]$b)) { $offline = $b }
 }
-$ds = if ($eff.ContainsKey('DataStorePath') -and $eff['DataStorePath']) { $eff['DataStorePath'] } else { Join-Path $LocalLowPath 'DataStore' }
-$dsKind = if ($eff.ContainsKey('DataStorePath') -and $eff['DataStorePath']) { 'override' } else { 'usual' }
+$dsKey = if ($eff.ContainsKey('SavesPath') -and $eff['SavesPath']) { 'SavesPath' } elseif ($eff.ContainsKey('DataStorePath') -and $eff['DataStorePath']) { 'DataStorePath' } else { '' }
+$ds = if ($dsKey) { $eff[$dsKey] } else { Get-ActiveRealSaveDir $LocalLowPath }
+$dsKind = if ($dsKey) { 'override' } else { 'usual' }
 $proc = Get-GameProcess $GameProcessName
 
 Write-Output "OFFLINE=$(if ($offline) { 'active' } else { 'inactive' })"

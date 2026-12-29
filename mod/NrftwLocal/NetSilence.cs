@@ -32,14 +32,12 @@ namespace NrftwLocal
 
             if (silenceNetwork)
             {
-                // H1: AwsBackend.SetOffline(bool) (RVA 0x86157C0)
-                Patch(harmony, "H1 AwsBackend.SetOffline", "__forsaken", "AwsBackend", "SetOffline", 1, nameof(SetOffline_Prefix));
-                // H2: ForsakenBackendSystemClient.HandleSendAsync (RVA 0x58061E0 and 0x58062E0)
-                Patch(harmony, "H2 ForsakenBackendSystemClient.HandleSendAsync(1)", "moon.backend", "ForsakenBackendSystemClient", "HandleSendAsync", 1, nameof(HandleSendAsync1_Prefix));
-                Patch(harmony, "H2 ForsakenBackendSystemClient.HandleSendAsync(2)", "moon.backend", "ForsakenBackendSystemClient", "HandleSendAsync", 2, nameof(HandleSendAsync2_Prefix));
-                // H3: RegionFetcher.EnsureConnectedAndPing (RVA 0x885CAF0)
+                // H1/H2: AwsBackend and ForsakenBackendSystemClient were removed in the experimental build (replaced by MoonBackendNew,
+                // which stays null when ForceOfflineMode=true). Guard HttpClient.SendAsync on official hosts as belt-and-suspenders H2.
+                PatchHttpSendAsync(harmony);
+                // H3: RegionFetcher.EnsureConnectedAndPing
                 Patch(harmony, "H3 RegionFetcher.EnsureConnectedAndPing", "__forsaken", "Moon.Network.RegionFetcher.RegionFetcher", "EnsureConnectedAndPing", 0, nameof(EnsureConnectedAndPing_Prefix));
-                // H4: Amplitude (RVA 0x6C12C10, 0x6C13180, 0x6C129A0)
+                // H4: Amplitude
                 Patch(harmony, "H4 AmplitudeIndexer.AddEntry", "moon.telemetria", "Moon.Telemetria.AmplitudeIndexer", "AddEntry", 1, nameof(AddEntry_Prefix));
                 Patch(harmony, "H4 AmplitudeIndexer.SendData", "moon.telemetria", "Moon.Telemetria.AmplitudeIndexer", "SendData", 0, nameof(SendData_Prefix));
                 Patch(harmony, "H4 AmplitudeIndexer.InitializeConnection", "moon.telemetria", "Moon.Telemetria.AmplitudeIndexer", "InitializeConnection", 0, nameof(InitializeConnection_Prefix));
@@ -64,6 +62,17 @@ namespace NrftwLocal
             {
                 HookUtil.Log.LogInfo("[NrftwLocal] SilenceCrashReports=false: hooks H5 not applied (Backtrace reports kept)");
             }
+        }
+
+        private static void PatchHttpSendAsync(HarmonyLib.Harmony harmony)
+        {
+            HookUtil.TryPatch(harmony, "H2 HttpClient.SendAsync(request, completionOption, cancellationToken)", () =>
+            {
+                var t = typeof(Il2CppSystem.Net.Http.HttpClient);
+                return t.GetMethods(BindingFlags.Instance | BindingFlags.Public)
+                    .FirstOrDefault(m => m.Name == "SendAsync" && m.GetParameters().Length == 3 &&
+                                         m.GetParameters()[0].ParameterType == typeof(Il2CppSystem.Net.Http.HttpRequestMessage));
+            }, typeof(NetSilence), prefix: nameof(HandleSendAsync1_Prefix));
         }
 
         /// <summary>Target found by type name (internal game types: no compile-time reference) and parameter count.</summary>
@@ -132,7 +141,7 @@ namespace NrftwLocal
                     if (host.IndexOf(h, StringComparison.OrdinalIgnoreCase) >= 0) { official = true; break; }
                 if (!official) return;
                 if (!OfflineGate.Active("H2")) return;
-                string method = request.Method?.Method ?? "?";
+                string method = request.Method?.ToString() ?? "?";
                 request.RequestUri = new Il2CppSystem.Uri(Blocked);
                 // We log the host and the path, never the request (headers: keys, tokens).
                 Silenced("H2", $"{method} request to an official host ({MaskHost(host)}{uri.AbsolutePath}) rewritten to {Blocked}");

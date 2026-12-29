@@ -7,7 +7,11 @@ $ref = @(Import-Csv (Join-Path $bk.FullName 'manifest.csv'))
 $mo = Join-Path $bk.FullName 'manifest-offline.csv'
 if (Test-Path $mo) { $ref += @(Import-Csv $mo) }
 $cur = @{}
-foreach ($d in 'Saves', 'DataStore', 'NrftwLocal-Offline') {
+$dirs = @('Saves', 'DataStore', 'NrftwLocal-Offline')
+if (Test-Path -LiteralPath $ll -PathType Container) {
+    $dirs += @(Get-ChildItem -LiteralPath $ll -Directory -Filter 'SavesPTR*' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name })
+}
+foreach ($d in $dirs) {
     $dir = Join-Path $ll $d
     if (-not (Test-Path $dir)) { continue }
     Get-ChildItem -LiteralPath $dir -Recurse -File | ForEach-Object { $cur[$_.FullName.Substring($ll.Length + 1)] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }

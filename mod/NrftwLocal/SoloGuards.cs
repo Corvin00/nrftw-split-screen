@@ -34,13 +34,10 @@ namespace NrftwLocal
                 () => AccessTools.PropertyGetter(typeof(SaveDataManager.Realm), nameof(SaveDataManager.Realm.IsSoloRealm)),
                 typeof(SoloGuards), postfix: nameof(IsSoloRealm_Postfix));
 
-            // B: SessionHandlerAPI.StartSession(SessionDefinition) (RVA 0x8726A60) and StartEntangleSession (same signature)
+            // B: SessionHandlerAPI.StartSession(SessionDefinition)
             HookUtil.TryPatch(harmony, "B SessionHandlerAPI.StartSession",
                 () => AccessTools.Method(typeof(SessionHandlerAPI), nameof(SessionHandlerAPI.StartSession), new[] { typeof(SessionDefinition) }),
                 typeof(SoloGuards), prefix: nameof(StartSession_Prefix));
-            HookUtil.TryPatch(harmony, "B2 SessionHandlerAPI.StartEntangleSession",
-                () => AccessTools.Method(typeof(SessionHandlerAPI), nameof(SessionHandlerAPI.StartEntangleSession), new[] { typeof(SessionDefinition) }),
-                typeof(SoloGuards), prefix: nameof(StartEntangleSession_Prefix));
 
             // B3: SessionHandlerAPI.RequestHeadlessOnlineSession (RVA 0x87265C0): "invitation" entry to a shared realm.
             // Void method: blocking it upstream is clean (no session is created).
@@ -82,9 +79,6 @@ namespace NrftwLocal
         // ---------- B ----------
         private static bool StartSession_Prefix(SessionDefinition sessionDef, ref Session __result)
             => GuardSession("StartSession", sessionDef, ref __result);
-
-        private static bool StartEntangleSession_Prefix(SessionDefinition sessionDef, ref Session __result)
-            => GuardSession("StartEntangleSession", sessionDef, ref __result);
 
         private static bool GuardSession(string method, SessionDefinition def, ref Session result)
         {

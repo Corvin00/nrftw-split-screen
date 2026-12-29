@@ -25,9 +25,10 @@ To change a value that `Play-coop.cmd` overwrites, change it in `tools\nucleus-c
 | Setting | Values | Default |
 |---|---|---|
 | `FRIENDLY_FIRE` | `yes`, `no` | `no` |
+| `AUTO_ENTER` | `yes`, `no` | `yes` |
 | `PLAYER2_DELAY` | 0 to 600 seconds | 45 |
 
-Close the launcher window before editing. Player 2 always waits until player 1 is in game, even at 0.
+Close the launcher window before editing. With `AUTO_ENTER=yes`, player 2 always waits until player 1 is in game, even at 0. With `AUTO_ENTER=no` (`-ManualMenu`), both windows stop on the main menu; player 1 enters their realm first, and player 2 enters any solo realm in their own menu to join player 1's world.
 
 ## 3. `tools\pc-settings.json`
 
@@ -77,7 +78,7 @@ Examples: [player 1](../../config/nrftw.local.inst1.example.cfg) and [player 2](
 | `LocalCoopDiag` | `false` | `false` | Detailed diagnostic log |
 | `LocalCoopRelaySaveDir` | empty | empty | Writes the received save packets to this folder |
 | `LocalCoopRelayInputDelta` | `false` | not changed | Compresses the inputs sent by the relay |
-| `LocalCoopDistinctCharacterId` | `false` | `false` | Old workaround, no longer needed |
+| `LocalCoopDistinctCharacterId` | `false` | `false` (`true` in `-ManualMenu`) | Derives a distinct remote character ID for instances >= 2 so players never collide even when picking a copied character manually |
 
 ## 5. `config_overrides.csv`
 

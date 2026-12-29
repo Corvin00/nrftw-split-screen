@@ -40,7 +40,7 @@ namespace NrftwLocal
         private static int s_pending;            // finished cycles queued, not processed yet
         private static int s_enqueued, s_processed, s_realmWrites, s_realmErrors;
         private static IntPtr s_serializeRealmMeta;
-        private static int s_offRemoteAcc = -1, s_offHas, s_offVal;
+        private static int s_offRemoteAcc = -1, s_offLocalRealm = -1, s_offHas, s_offVal;
 
         internal static void Bind(ConfigFile cfg)
         {
@@ -111,25 +111,28 @@ namespace NrftwLocal
             }
         }
 
-        private static unsafe Guid ReadRemoteAccount(SaveDataHandler h)
+        private static unsafe Guid ReadNullableGuidField(SaveDataHandler h, string fieldName, ref int cachedOff)
         {
-            if (s_offRemoteAcc < 0)
+            if (cachedOff < 0)
             {
                 IntPtr hk = Il2CppClassPointerStore<SaveDataHandler>.NativeClassPtr;
-                IntPtr f = IL2CPP.GetIl2CppField(hk, "m_remoteAccountId");
-                if (f == IntPtr.Zero) throw new MissingFieldException("m_remoteAccountId");
+                IntPtr f = IL2CPP.GetIl2CppField(hk, fieldName);
+                if (f == IntPtr.Zero) throw new MissingFieldException(fieldName);
                 IntPtr nk = IL2CPP.il2cpp_class_from_type(IL2CPP.il2cpp_field_get_type(f));
                 IntPtr hv = IL2CPP.GetIl2CppField(nk, "hasValue");
                 if (hv == IntPtr.Zero) hv = IL2CPP.GetIl2CppField(nk, "has_value");
                 IntPtr v = IL2CPP.GetIl2CppField(nk, "value");
                 s_offHas = (int)IL2CPP.il2cpp_field_get_offset(hv) - 0x10;
                 s_offVal = (int)IL2CPP.il2cpp_field_get_offset(v) - 0x10;
-                s_offRemoteAcc = (int)IL2CPP.il2cpp_field_get_offset(f);
+                cachedOff = (int)IL2CPP.il2cpp_field_get_offset(f);
             }
-            byte* p = (byte*)h.Pointer + s_offRemoteAcc;
+            byte* p = (byte*)h.Pointer + cachedOff;
             if (p[s_offHas] == 0) return Guid.Empty;
             return *(Guid*)(p + s_offVal);
         }
+
+        private static Guid ReadRemoteAccount(SaveDataHandler h) => ReadNullableGuidField(h, "m_remoteAccountId", ref s_offRemoteAcc);
+        private static Guid ReadLocalRealm(SaveDataHandler h) => ReadNullableGuidField(h, "m_localRealmId", ref s_offLocalRealm);
 
         internal static unsafe Il2CppSystem.Guid ToIl2Cpp(Guid g)
         {
@@ -146,8 +149,9 @@ namespace NrftwLocal
         {
             if (s_serializeRealmMeta == IntPtr.Zero)
             {
-                var fi = typeof(SaveDataHandler).GetField("NativeMethodInfoPtr_SerializeForSave_Private_Static_Il2CppStructArray_1_Byte_byref_T_0",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                System.Reflection.FieldInfo fi = null;
+                foreach (var f in typeof(SaveDataHandler).GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static))
+                    if (f.Name.StartsWith("NativeMethodInfoPtr_SerializeForSave_", StringComparison.Ordinal)) { fi = f; break; }
                 if (fi == null) throw new MissingFieldException("NativeMethodInfoPtr_SerializeForSave…");
                 IntPtr baseMi = (IntPtr)fi.GetValue(null);
                 var mobj = new Il2CppSystem.Reflection.MethodInfo(IL2CPP.il2cpp_method_get_object(baseMi, Il2CppClassPointerStore<SaveDataHandler>.NativeClassPtr));
@@ -180,11 +184,12 @@ namespace NrftwLocal
                 }
                 string localAccount = h.m_localAccountId;
                 Guid remoteAccount = ReadRemoteAccount(h);
-                Il2CppSystem.Guid localRealm = h.m_localRealmId;
-                if (string.IsNullOrEmpty(localAccount) || remoteAccount == Guid.Empty || FromIl2Cpp(localRealm) == Guid.Empty)
+                Guid localRealmGuid = ReadLocalRealm(h);
+                Il2CppSystem.Guid localRealm = ToIl2Cpp(localRealmGuid);
+                if (string.IsNullOrEmpty(localAccount) || remoteAccount == Guid.Empty || localRealmGuid == Guid.Empty)
                 {
                     HookUtil.Log.LogWarning(L + $"cycle {idx}: incomplete handler identifiers (local account={(string.IsNullOrEmpty(localAccount) ? "missing" : "present")}, " +
-                                            $"remote account={(remoteAccount == Guid.Empty ? "missing" : "present")}): realm not written");
+                                            $"remote account={(remoteAccount == Guid.Empty ? "missing" : "present")}, local realm={(localRealmGuid == Guid.Empty ? "missing" : "present")}): realm not written");
                     return;
                 }
                 var t0 = System.Diagnostics.Stopwatch.StartNew();
@@ -194,7 +199,7 @@ namespace NrftwLocal
                 try { remoteAfter = local.Common.IsRemoteSave; } catch { }
                 var metaBytes = SerializeRealmMetadata(local);
                 if (metaBytes == null || metaBytes.Length == 0) throw new InvalidOperationException("SerializeForSave<RealmMetadata> returned an empty array");
-                var desc = SaveFileIO.MakeSave(localRealm, metaBytes, contents);
+                var desc = SaveFileIO.MakeSave(SaveFileIO.SaveType.Realm, localRealm, metaBytes, contents);
                 var io = h.m_saveFileIO;
                 if (io == null) throw new InvalidOperationException("m_saveFileIO null");
                 io.ExecuteCommand(desc, new SaveFileIO.Description());

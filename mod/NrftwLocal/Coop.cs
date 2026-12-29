@@ -204,20 +204,19 @@ namespace NrftwLocal
             HookUtil.TryPatch(harmony, "K2 RealtimeClient.CallConnect",
                 () => AccessTools.Method(typeof(RealtimeClient), "CallConnect"),
                 typeof(Coop), prefix: nameof(CallConnect_Prefix));
-            HookUtil.TryPatch(harmony, "K3 RealtimeClient.ReconnectToMaster",
-                () => AccessTools.Method(typeof(RealtimeClient), nameof(RealtimeClient.ReconnectToMaster)),
-                typeof(Coop), prefix: nameof(ReconnectToMaster_Prefix));
-            HookUtil.TryPatch(harmony, "K4 RealtimeClient.ReconnectAndRejoin",
-                () => AccessTools.Method(typeof(RealtimeClient), nameof(RealtimeClient.ReconnectAndRejoin)),
-                typeof(Coop), prefix: nameof(ReconnectAndRejoin_Prefix));
-            HookUtil.TryPatch(harmony, "K5 PhotonPeer.Connect(addr, proxy, appId, token, init)",
-                () => AccessTools.Method(typeof(PhotonPeer), nameof(PhotonPeer.Connect),
-                    new[] { typeof(string), typeof(string), typeof(string), typeof(Il2CppSystem.Object), typeof(Il2CppSystem.Object) }),
-                typeof(Coop), prefix: nameof(PeerConnect_Prefix));
-            HookUtil.TryPatch(harmony, "K6 PhotonPeer.Connect(addr, appId, token, init, proxy)",
-                () => AccessTools.Method(typeof(PhotonPeer), nameof(PhotonPeer.Connect),
-                    new[] { typeof(string), typeof(string), typeof(Il2CppSystem.Object), typeof(Il2CppSystem.Object), typeof(string) }),
-                typeof(Coop), prefix: nameof(PeerConnect_Prefix));
+            foreach (var rn in new[] { ("K3", "ReconnectToMaster", nameof(ReconnectToMaster_Prefix)), ("K4", "ReconnectAndRejoin", nameof(ReconnectAndRejoin_Prefix)) })
+            {
+                var rm = typeof(RealtimeClient).GetMethod(rn.Item2, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                if (rm != null)
+                    HookUtil.TryPatch(harmony, $"{rn.Item1} RealtimeClient.{rn.Item2}", () => rm, typeof(Coop), prefix: rn.Item3);
+            }
+            int kIdx = 5;
+            foreach (var cm in typeof(PhotonPeer).GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+            {
+                if (cm.Name != nameof(PhotonPeer.Connect)) continue;
+                var target = cm;
+                HookUtil.TryPatch(harmony, $"K{kIdx++} PhotonPeer.Connect({target.GetParameters().Length})", () => target, typeof(Coop), prefix: nameof(PeerConnect_Prefix));
+            }
 
             // ---- SessionHandlerOnline transport ----
             HookUtil.TryPatch(harmony, "T1 SessionHandlerOnline.SetupConnectionUpdate",
@@ -346,7 +345,7 @@ namespace NrftwLocal
             ClientFlowStage stage;
             try
             {
-                var st = ViewFrame.Active?.ClientFlow.Item1;
+                var st = ViewFrame.Active?.ClientFlow;
                 if (st == null) return false;
                 stage = st.Stage;
             }
@@ -849,14 +848,18 @@ namespace NrftwLocal
             try
             {
                 var data = new Il2CppStructArray<byte>(m.Data.Length == 0 ? new byte[1] : m.Data);
-                var slice = new ByteArraySlice(data, 0, m.Data.Length);
+                var slice = new ByteArraySlice();
+                slice.Buffer = data;
+                slice.Offset = 0;
+                slice.Count = m.Data.Length;
+                slice.stackIndex = -1;
                 var ed = new EventData();
                 ed.Code = m.Code;
                 ed.Sender = m.Sender;
-                ed.CustomData = slice;
-                // T-038b: the Moon cases 8 (BackendSaveResult) and 13 (SaveCycleFinishResponse) of OnEvent (0x872C0E0, raw asm) read
-                // the payload in EventData.Parameters (+0x18).paramDict (+0x10) at key 0 ("xor edx,edx ; call FindEntry"),
-                // a ByteArraySlice value, and not in CustomData (key 245): without this, "Received … with invalid data".
+                ed.customData = slice;
+                if (ed.Parameters != null) ed.Parameters[ed.CustomDataKey] = slice;
+                // T-038b: the Moon cases 8 (BackendSaveResult) and 13 (SaveCycleFinishResponse) of OnEvent read
+                // the payload in EventData.Parameters at key 0 as a ByteArraySlice.
                 if (m.Code < 100 && ed.Parameters != null) ed.Parameters[(byte)0] = slice;
                 h.OnEvent(ed);
                 int n = Interlocked.Increment(ref s_delivered);
@@ -899,8 +902,12 @@ namespace NrftwLocal
             string reason = null;
             ClientFlowStage stage = ClientFlowStage.MainMenu;
             bool haveStage = false;
-            try { var st = ViewFrame.Active?.ClientFlow.Item1; if (st != null) { stage = st.Stage; haveStage = true; } } catch { }
-            if (haveStage && stage == ClientFlowStage.InGame) s_seenInGame = true;
+            try { var st = ViewFrame.Active?.ClientFlow; if (st != null) { stage = st.Stage; haveStage = true; } } catch { }
+            if (haveStage && stage == ClientFlowStage.InGame && !s_seenInGame)
+            {
+                s_seenInGame = true;
+                HookUtil.Log.LogInfo(L + "stage -> InGame");
+            }
             if (s_leaving) reason = "OnDestroyAsync";
             else if (haveStage && s_seenInGame && stage != ClientFlowStage.InGame && stage != ClientFlowStage.LoadingToGame) reason = $"stage={stage}";
             if (reason == null) return;
@@ -911,43 +918,38 @@ namespace NrftwLocal
             }
             bool waiting = false;
             try { waiting = s_handler.IsWaitingForDisconnectSave(); } catch { }
-            // T-040: Session.Tick (0x871C5D0, ISIL l. 665-709) waits for Session.WaitForDisconnectSave (+0x3A1) to drop back to 0
-            // (disconnection cycle finished: "Clearing disconnect wait flag") before calling DeterministicSession.RemovePlayer itself
-            // (step SendRemovePlayer -> WaitingForPlayerRemoval). T-039/T-039b: the mod's RemovePlayer got ahead of that cycle, and the
-            // progress made since the last periodic cycle (up to 60 s) was lost. So we let the game do it, and the mod's RemovePlayer
-            // is now only a fallback (unknown session, or a wait longer than 60 s).
-            bool raw = ReadDestruction(out int waitSave, out int step);
-            if (raw && step >= 2)
+            // Experimental Session.Tick waits while OnlineHandler.IsWaitingForDisconnectSave() or Session.WaitForDisconnectSave != 0,
+            // then destroys DeterministicSession (Session.State -> PendingDestruction = 5 -> Destructed = 6).
+            bool raw = ReadDestruction(out int state, out int intentional, out int waitSave);
+            if (raw && state >= 5)
             {
-                s_leaveSent = true;
-                s_leaveSentAt = Now;
-                HookUtil.Log.LogInfo(L + $"departure ({reason}): RemovePlayer sent by the game itself after the disconnection save " +
-                                     $"({Now - s_leaveSince:0.0} s after the departure); channel left open until the removal is confirmed");
+                Leave(reason + $" (Session.State={state} after disconnect save)");
                 return;
             }
-            bool gameWaits = raw && (waitSave != 0 || step == 1);
+            bool gameWaits = raw && waitSave != 0;
             if ((waiting || gameWaits) && Now - s_leaveSince < 60)
             {
                 if (Now >= s_nextLeaveDiag) { s_nextLeaveDiag = Now + 2; HookUtil.Log.LogInfo(L + "departure: waiting for the game (disconnection save): " + SessionDestructionState()); }
                 return;
             }
-            if (raw && step == 0 && Now - s_leaveSince < 5) return; // DestroyAsync not called yet
-            Leave(reason + (waiting || gameWaits ? ", disconnection save still pending after 60 s (mod fallback)" : " (mod fallback)"));
+            if (raw && intentional == 0 && Now - s_leaveSince < 5) return; // DestroyAsync not called yet
+            Leave(reason + (waiting || gameWaits ? ", disconnection save still pending after 60 s (mod fallback)" : ""));
         }
 
-        /// <summary>Session.WaitForDisconnectSave and m_destructionStep read raw (offsets resolved at runtime).</summary>
-        private static unsafe bool ReadDestruction(out int waitSave, out int step)
+        /// <summary>Session._State_k__BackingField, m_intentionalDestruction, and WaitForDisconnectSave read raw.</summary>
+        private static unsafe bool ReadDestruction(out int state, out int intentional, out int waitSave)
         {
-            waitSave = 0; step = 0;
+            state = 0; intentional = 0; waitSave = 0;
             try
             {
                 var s = s_session;
                 if (s == null) return false;
                 SessionDestructionState(); // initializes the offsets
-                if (s_offWaitSave <= 0 || s_offStep <= 0) return false;
+                if (s_offState <= 0 || s_offIntent <= 0 || s_offWaitSave <= 0) return false;
                 byte* p = (byte*)s.Pointer;
+                state = *(int*)(p + s_offState);
+                intentional = p[s_offIntent];
                 waitSave = p[s_offWaitSave];
-                step = *(int*)(p + s_offStep);
                 return true;
             }
             catch { return false; }
@@ -992,7 +994,7 @@ namespace NrftwLocal
         private const double LeaveCloseTimeout = 30;
         private static double s_leaveSentAt, s_removeConfirmedAt, s_nextLeaveDiag;
         private static Session s_session;                     // co-op session (StartSession), strong reference for the departure log
-        private static int s_offState = -1, s_offIntent, s_offWaitSave, s_offStep;
+        private static int s_offState = -1, s_offIntent, s_offWaitSave;
 
         /// <summary>Departure announced, channel still open (read by the pilot before QuitGame).</summary>
         internal static bool LeaveInProgress => s_leaveSent && s_link != null && !s_link.Closed;
@@ -1008,8 +1010,7 @@ namespace NrftwLocal
                 CloseLink($"{LeaveCloseTimeout:0} s after RemovePlayer without the session being destroyed ({SessionDestructionState()})");
         }
 
-        /// <summary>Session fields read raw (offsets read at runtime; dump.cs: State 0x10, m_intentionalDestruction 0x3A0,
-        /// WaitForDisconnectSave 0x3A1, m_destructionStep 0x3B0).</summary>
+        /// <summary>Session fields read raw (offsets resolved at runtime).</summary>
         internal static unsafe string SessionDestructionState()
         {
             try
@@ -1022,15 +1023,11 @@ namespace NrftwLocal
                     s_offState = HookUtil.FieldOffset(k, "<State>k__BackingField");
                     s_offIntent = HookUtil.FieldOffset(k, "m_intentionalDestruction");
                     s_offWaitSave = HookUtil.FieldOffset(k, "WaitForDisconnectSave");
-                    s_offStep = HookUtil.FieldOffset(k, "m_destructionStep");
-                    HookUtil.Log.LogInfo(L + $"offsets Session: State=0x{s_offState:X} m_intentionalDestruction=0x{s_offIntent:X} WaitForDisconnectSave=0x{s_offWaitSave:X} " +
-                                         $"m_destructionStep=0x{s_offStep:X} (dump.cs 0x10, 0x3A0, 0x3A1, 0x3B0)");
+                    HookUtil.Log.LogInfo(L + $"offsets Session: State=0x{s_offState:X} m_intentionalDestruction=0x{s_offIntent:X} WaitForDisconnectSave=0x{s_offWaitSave:X}");
                 }
-                if (s_offState <= 0 || s_offIntent <= 0 || s_offWaitSave <= 0 || s_offStep <= 0) return "Session offsets not found";
+                if (s_offState <= 0 || s_offIntent <= 0 || s_offWaitSave <= 0) return "Session offsets not found";
                 byte* p = (byte*)s.Pointer;
-                int step = *(int*)(p + s_offStep);
-                string stepName = step switch { 0 => "None", 1 => "SendRemovePlayer", 2 => "WaitingForPlayerRemoval", 3 => "Complete", _ => step.ToString() };
-                return $"Session.State={*(int*)(p + s_offState)} intentional={p[s_offIntent]} WaitForDisconnectSave={p[s_offWaitSave]} step={stepName}" +
+                return $"Session.State={*(int*)(p + s_offState)} intentional={p[s_offIntent]} WaitForDisconnectSave={p[s_offWaitSave]}" +
                        (s_removeConfirmedAt > 0 ? $", removal confirmed {Now - s_removeConfirmedAt:0.0} s ago" : "");
             }
             catch (Exception e) { return $"unreadable session state ({e.GetType().Name})"; }
@@ -1188,13 +1185,21 @@ namespace NrftwLocal
         private static bool StartSession_Prefix(SessionHandlerAPI __instance, SessionDefinition sessionDef, ref Session __result)
         {
             if (s_reentrant) return true;
-            if (Interlocked.Exchange(ref s_pendingCoop, 0) == 0) return true;
+            bool armed = Interlocked.Exchange(ref s_pendingCoop, 0) == 1;
+            bool manualCoop = !armed && Configured && (Plugin.Instance?.TestDriver == null || !Plugin.Instance.TestDriver.Value);
+            if (!armed && !manualCoop) return true;
             bool called = false;
             try
             {
                 if (!Active(out string why)) { HookUtil.Log.LogError(L + $"StartSession: co-op session abandoned ({why}): normal solo session"); return true; }
                 SessionType type = sessionDef.Type;
-                if (type != SessionType.PrivateRealm) { HookUtil.Log.LogError(L + $"StartSession: Type={type} (PrivateRealm expected): co-op session abandoned"); return true; }
+                if (type != SessionType.PrivateRealm)
+                {
+                    if (armed) HookUtil.Log.LogError(L + $"StartSession: Type={type} (PrivateRealm expected): co-op session abandoned");
+                    else HookUtil.Log.LogInfo(L + $"StartSession: manual mode Type={type} (not PrivateRealm, keeping normal solo session)");
+                    return true;
+                }
+                if (manualCoop) HookUtil.Log.LogInfo(L + "StartSession: manual menu launch converted to local co-op session");
                 if (!PatchMultiplayer(sessionDef, out string err)) { HookUtil.Log.LogError(L + "StartSession: " + err + ": session solo normale"); return true; }
                 HookUtil.Log.LogInfo(L + "StartSession: Multiplayer written to the SessionDefinition (derived RemoteIds, local RoomName, Region eu), Type unchanged (PrivateRealm); calling StartSession again");
                 Interlocked.Exchange(ref s_sessionPermit, 1);
@@ -1501,8 +1506,10 @@ namespace NrftwLocal
             Local = tcp.Client.LocalEndPoint?.ToString();
             var t = new Thread(ReadLoop) { IsBackground = true, Name = "NrftwLocal coop link" };
             t.Start();
-            _ping = new Timer(_ => SendRaw(CoopWire.EncodeTicks(CoopWire.Ping, DateTime.UtcNow.Ticks)), null, 1000, 1000);
+            _ping = new Timer(new TimerCallback(SendPing), null, 1000, 1000);
         }
+
+        private void SendPing(object state) => SendRaw(CoopWire.EncodeTicks(CoopWire.Ping, DateTime.UtcNow.Ticks));
 
         /// <summary>
         /// Synchronous connection to the host (address validated by CoopNet.ParseHost: loopback, or RFC 1918 if allowLan);

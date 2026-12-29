@@ -144,6 +144,21 @@ try {
     Write-Host ""
     Write-Host "BepInEx installed: $($toCopy.Count) files copied and verified (sha256)."
     Write-Host "List: $InstalledFile"
+    # Unity 6000.3+ (experimental build): disable UnityLogListening before first launch so IL2CPPChainloader does not crash.
+    $bepCfgDir = Join-Path $GameDir 'BepInEx\config'
+    $bepCfg = Join-Path $bepCfgDir 'BepInEx.cfg'
+    if (-not (Test-Path -LiteralPath $bepCfg -PathType Leaf)) {
+        New-Item -ItemType Directory -Force -Path $bepCfgDir | Out-Null
+        [IO.File]::WriteAllText($bepCfg, "[Logging]`r`nUnityLogListening = false`r`n", (New-Object Text.UTF8Encoding $false))
+        Write-Host "Pre-configured BepInEx.cfg: UnityLogListening = false (required for Unity 6000.3+)."
+    } else {
+        $bt = [IO.File]::ReadAllText($bepCfg)
+        $bt2 = [regex]::Replace($bt, '(?s)(\[Logging\](?:(?!\n\[).)*?\nUnityLogListening\s*=\s*)true', '${1}false')
+        if ($bt2 -ne $bt) {
+            [IO.File]::WriteAllText($bepCfg, $bt2, (New-Object Text.UTF8Encoding $false))
+            Write-Host "Updated BepInEx.cfg: UnityLogListening = false (required for Unity 6000.3+)."
+        }
+    }
 }
 finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

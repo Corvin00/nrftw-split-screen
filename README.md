@@ -6,7 +6,7 @@ Two players in the same world, on one PC, offline, with two gamepads. It combine
 
 > **Written mostly by AI.** Most of the code and documentation was written by Claude (Anthropic), directed and tested in game by a human developer. Review it before you rely on it.
 
-Version 0.9.12, for game **buildid 22928553** only. With any other version, the installer stops without changing anything.
+Version 0.9.13, for game **buildid 27657695** (Steam `experimental` branch, Build `37081`, Unity `6000.3.30f1`) only. With any other version, the installer stops without changing anything.
 
 ## How it works
 
@@ -21,7 +21,7 @@ The game only offers co-op through the publisher's servers. The mod uses the gam
 
 | Feature | Status |
 |---|---|
-| 2 players in the same world, one gamepad each | tested in game |
+| 2 players in the same world, one gamepad each (or 1 KB+M + 1 gamepad) | tested in game |
 | Progress kept for both players | tested in game |
 | Friendly fire on or off | tested in game |
 | Adjustable delay before player 2 joins | built, not tested in game yet |
@@ -42,7 +42,7 @@ Everything else is the same in both.
 
 ## Quick start
 
-You need Windows 10 or 11, two XInput gamepads, Nucleus Co-op, and about 10 GB of RAM per copy of the game. The [user guide](docs/en/DOCUMENTATION.md) covers settings and troubleshooting.
+You need Windows 10 or 11, two XInput gamepads (or 1 keyboard/mouse + 1 XInput gamepad; PlayStation controllers work via DS4Windows in Xbox 360 mode with Steam Input disabled), Nucleus Co-op, and about 10 GB of RAM per copy of the game. The [user guide](docs/en/DOCUMENTATION.md) covers settings and troubleshooting.
 
 1. Put this folder in a permanent place, outside the game folder.
 2. Run `Install.cmd`. It downloads BepInEx from its official site and checks its hash.
@@ -61,7 +61,7 @@ To remove everything except the co-op saves, run `Uninstall.cmd`.
 dotnet build mod\NrftwLocal -c Release -p:GameDir="C:\Program Files (x86)\Steam\steamapps\common\NoRestForTheWicked"
 ```
 
-SHA-256 of the published DLL: `da4b826e4accfb75b580cac7deff1c7c289da9d18bc3cfc07b697cfa03d6961b`. Your own build may differ, because BepInEx generates its reference files on each PC. [BUILDING.md](docs/en/BUILDING.md) explains every step. `SHA256SUMS.txt` lists every file of this folder.
+Built DLL hashes can vary across PCs because BepInEx generates its interop reference files locally. [BUILDING.md](docs/en/BUILDING.md) explains every step.
 
 ## Contents
 

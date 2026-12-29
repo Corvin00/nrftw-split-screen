@@ -24,10 +24,10 @@ This is why the game must be installed, and started once, before the first build
 
 ## 2. Step by step
 
-You need Windows 10 or 11, the game on Steam (buildid 22928553), Nucleus Co-op, and an Internet connection.
+You need Windows 10 or 11, the game on Steam (buildid 27657695, `experimental` branch), Nucleus Co-op, and an Internet connection.
 
 1. Put this folder in a permanent place, outside the game folder.
-2. Run `Install.cmd`. It finds the game and Nucleus, and installs BepInEx and the Nucleus handler. With the source version, it says that the plugin is not built yet.
+2. Run `Install.cmd`. It finds the game and Nucleus, installs BepInEx (with `UnityLogListening = false` for Unity 6000.3 compatibility) and the Nucleus handler. With the source version, it says that the plugin is not built yet.
 3. Start the game once, alone, through Steam. Wait for the main menu (several minutes), then quit. BepInEx has now generated the interop DLLs.
 4. Run `Rebuild.cmd`. If the compiler is missing, type `y` to download it into `tools\bin` (about 280 MB). The script builds the DLL, then installs it in the game.
 5. Start the game once more up to the main menu, then quit. The plugin creates its configuration file.

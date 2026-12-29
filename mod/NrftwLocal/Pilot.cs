@@ -327,7 +327,7 @@ namespace NrftwLocal
             why = null;
             if (vf == null) { why = "ViewFrame null"; return false; }
             if (!vf.IsInitializationComplete) { why = "init incomplete"; return false; }
-            var st = vf.ClientFlow.Item1;
+            var st = vf.ClientFlow;
             if (st == null || st.Stage != ClientFlowStage.MainMenu) { why = $"stage={st?.Stage}"; return false; }
             var sdm = vf.SaveDataManager;
             if (sdm == null) { why = "SaveDataManager null"; return false; }
@@ -427,19 +427,17 @@ namespace NrftwLocal
                 n++;
                 string txt = null;
                 try { txt = hud.TimeText != null ? hud.TimeText.text : null; } catch { }
-                string last = null;
-                try { last = hud.m_lastTimeText; } catch { }
                 string hm = "?";
                 try { hm = $"{hud.m_lastTimeOfDay_Hour:00}:{hud.m_lastTimeOfDay_Minute:00}"; } catch { }
-                res ??= $"'{txt ?? "?"}' (m_lastTimeText='{last ?? "?"}', h:m={hm}, active={go.activeInHierarchy})";
+                res ??= $"'{txt ?? "?"}' (h:m={hm}, active={go.activeInHierarchy})";
             }
             return res == null ? "missing (no instance in the scene)" : (n > 1 ? res + $" [{n} instances]" : res);
         }
 
         private static string WorldTime(ViewFrame vf)
         {
-            var st = vf.TimeOfDay.Item1;
-            if (st == null) return "TimeOfDayControlState null";
+            var st = vf.TimeOfDay;
+            if (st == null) return "TimeOfDayControlAPI null";
             var cur = st.CurrentTimeOfDayState;
             if (cur == null) return "CurrentTimeOfDayState null";
             string q = "";
@@ -450,12 +448,12 @@ namespace NrftwLocal
                     q = $" quantum(TimeOfDay={Meta.Fp(qs.TimeOfDay.RawValue)} jours={qs.DaysElapsed} type={qs.TimeOfDayType})";
             }
             catch (Exception e) { q = $" quantum=?({e.GetType().Name})"; }
-            return $"TimeOfDay={cur.TimeOfDay.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} jours={cur.DaysElapsed} type={cur.TimeOfDayType}{q}";
+            return $"TimeOfDay={cur.TimeOfDay.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} type={cur.TimeOfDayType}{q}";
         }
 
         private static string HeroPosition(ViewFrame vf)
         {
-            var api = vf.Players.Item2;
+            var api = vf.Players;
             if (api == null) return "PlayerViewsAPI null";
             if (!api.TryGetLocalPlayerRef(out PlayerRef pr)) return "no local player";
             if (!api.TryGetHeroView(pr, out HeroView hv) || hv == null) return "no view of the hero";
@@ -655,7 +653,7 @@ namespace NrftwLocal
             string lastId = null;
             try
             {
-                var api = vf.LastPlayedRealms.Item2;
+                var api = vf.LastPlayedRealms;
                 if (api != null && api.TryFindRealm(s_character, out Il2CppSystem.Guid g)) lastId = Meta.GuidOf(g);
             }
             catch (Exception e) { HookUtil.Log.LogWarning(P + $"unreadable last played realm: {e.GetType().Name}: {e.Message}"); }
@@ -706,7 +704,7 @@ namespace NrftwLocal
 
         private static bool StepJoin(ViewFrame vf, ref string fail)
         {
-            var st = vf.ClientFlow.Item1;
+            var st = vf.ClientFlow;
             if (s_phase == 0)
             {
                 if (s_character is null || s_realm is null) { fail = "character or realm not chosen"; return false; }
@@ -725,7 +723,7 @@ namespace NrftwLocal
                 bool playPrologue = !cm.TutorialSkippedOrCompleted;
                 HookUtil.Log.LogInfo(P + $"join: RequestSessionJoin(character #{s_characterIdx}, realm #{s_realmIdx}, playPrologue={playPrologue}, respawnAtWhisper=False) " +
                                      $"[backend=null saves={vf.SaveDataManager.Status} solo=True character={s_character.Status} realm={s_realm.Status}]");
-                vf.ClientFlow.Item2.RequestSessionJoin(new PlayerSaveData.CharacterIndex(s_character), new PlayerSaveData.RealmIndex(s_realm), playPrologue, false);
+                st.RequestSessionJoin(new PlayerSaveData.CharacterIndex(s_character), new PlayerSaveData.RealmIndex(s_realm), playPrologue, false);
 
                 bool accepted = st.SessionRequestState != null && st.SessionRequestState.Data != null;
                 if (!accepted) { fail = "request silently refused (SessionRequestState.Data null)"; return false; }
@@ -765,7 +763,7 @@ namespace NrftwLocal
 
         private static bool StepCoopStart(ViewFrame vf, ref string fail)
         {
-            var st = vf.ClientFlow.Item1;
+            var st = vf.ClientFlow;
             if (s_phase == 0)
             {
                 if (s_character is null || s_realm is null) { fail = "character or realm not chosen"; return false; }
@@ -783,7 +781,7 @@ namespace NrftwLocal
                 s_coopBase = Coop.SessionsStarted;
                 HookUtil.Log.LogInfo(P + $"coop-start: RequestSessionJoin(character #{s_characterIdx}, realm #{s_realmIdx}, playPrologue=False, respawnAtWhisper=False), co-op session armed " +
                                      $"[backend=null saves={vf.SaveDataManager.Status} character={s_character.Status} realm={s_realm.Status}]");
-                vf.ClientFlow.Item2.RequestSessionJoin(new PlayerSaveData.CharacterIndex(s_character), new PlayerSaveData.RealmIndex(s_realm), false, false);
+                st.RequestSessionJoin(new PlayerSaveData.CharacterIndex(s_character), new PlayerSaveData.RealmIndex(s_realm), false, false);
                 bool accepted = st.SessionRequestState != null && st.SessionRequestState.Data != null;
                 if (!accepted) { Coop.DisarmPendingSession(); fail = "request silently refused (SessionRequestState.Data null)"; return false; }
                 s_phase = 1;
@@ -814,7 +812,7 @@ namespace NrftwLocal
 
         private static bool StepWaitInGame(ViewFrame vf, ref string fail)
         {
-            var st = vf.ClientFlow.Item1;
+            var st = vf.ClientFlow;
             if (st.Stage == ClientFlowStage.MainMenu && CmdElapsed > 5 && s_stageAtCmdStart != ClientFlowStage.MainMenu)
             {
                 fail = "unexpected return to the main menu while loading";
@@ -902,7 +900,7 @@ namespace NrftwLocal
 
         private static bool StepToMenu(ViewFrame vf, ref string fail)
         {
-            var st = vf.ClientFlow.Item1;
+            var st = vf.ClientFlow;
             if (s_phase == 0)
             {
                 if (st.Stage != ClientFlowStage.InGame && st.Stage != ClientFlowStage.LoadingToGame)
@@ -912,7 +910,7 @@ namespace NrftwLocal
                 }
                 s_saveBaseline = SaveCount;
                 HookUtil.Log.LogInfo(P + $"to-menu: ProceedToMainMenu() (save writes so far: {s_saveBaseline})");
-                vf.ClientFlow.Item2.ProceedToMainMenu();
+                st.ProceedToMainMenu();
                 s_phase = 1;
                 return false;
             }
@@ -1031,7 +1029,7 @@ namespace NrftwLocal
         private static bool TryHeroPositions(ViewFrame vf, out UnityEngine.Vector3 me, out UnityEngine.Vector3 ally, out string why)
         {
             me = ally = default; why = null;
-            var api = vf.Players.Item2;
+            var api = vf.Players;
             if (api == null) { why = "PlayerViewsAPI null"; return false; }
             if (!api.TryGetLocalPlayerRef(out PlayerRef pr)) { why = "no local player"; return false; }
             if (!api.TryGetHeroView(pr, out HeroView hv) || hv == null) { why = "no view of the local hero"; return false; }
@@ -1091,7 +1089,7 @@ namespace NrftwLocal
             s_quitIssued = true;
             try
             {
-                var api = vf?.ClientFlow.Item2;
+                var api = vf?.ClientFlow;
                 if (api == null) { HookUtil.Log.LogError(P + $"quit ({why}) impossible: ClientFlowAPI null"); return; }
                 string stage = SafeStage(vf).ToString();
                 HookUtil.Log.LogInfo(P + $"quit ({why}): ClientFlowAPI.QuitGame() (stage={stage}" + (Coop.Configured ? "; coop " + Coop.SessionDestructionState() : "") + ")");
@@ -1153,8 +1151,16 @@ namespace NrftwLocal
         {
             try
             {
-                var ri = Core.Revised_Input;
-                return ri != null && ri.CinematicLock;
+                var vf = ViewFrame.ActiveNoAssertMaybeNull;
+                if (vf == null) return false;
+                var f = vf.GetQtnSession()?.Game?.Frames?.Verified;
+                if (f != null && vf.Players != null && vf.Players.TryGetLocalPlayerRef(out var pr))
+                {
+                    var hero = f.GetPlayerHero(pr);
+                    if (hero.Version != 0)
+                        return Quantum.CinematicAPI.IsPlayerCharacterCurrentlyPartOfCinematic(f, hero);
+                }
+                return false;
             }
             catch { return false; }
         }
@@ -1164,7 +1170,7 @@ namespace NrftwLocal
         {
             try
             {
-                var api = vf.Players.Item2;
+                var api = vf.Players;
                 if (api == null) return false;
                 if (!api.TryGetLocalPlayerRef(out PlayerRef pr)) return false;
                 return api.TryGetHeroView(pr, out _);
@@ -1179,7 +1185,7 @@ namespace NrftwLocal
         // ================= tracing =================
         private static ClientFlowStage SafeStage(ViewFrame vf)
         {
-            try { return vf.ClientFlow.Item1.Stage; } catch { return (ClientFlowStage)(-1); }
+            try { return vf.ClientFlow.Stage; } catch { return (ClientFlowStage)(-1); }
         }
 
         private static void TraceTransitions(ViewFrame vf)
@@ -1251,11 +1257,11 @@ namespace NrftwLocal
         {
             private static IntPtr s_charGetter, s_realmGetter;
 
-            private static IntPtr MethodInfo(Type t, string field)
+            private static IntPtr MethodInfoPrefix(Type t, string prefix)
             {
-                var f = t.GetField(field, BindingFlags.NonPublic | BindingFlags.Static);
-                if (f == null) throw new MissingFieldException(t.FullName, field);
-                return (IntPtr)f.GetValue(null);
+                foreach (var f in t.GetFields(BindingFlags.NonPublic | BindingFlags.Static))
+                    if (f.Name.StartsWith(prefix, StringComparison.Ordinal)) return (IntPtr)f.GetValue(null);
+                throw new MissingFieldException(t.FullName, prefix + "*");
             }
 
             private static IntPtr CallRefGetter(IntPtr methodInfo, IntPtr boxedThis)
@@ -1271,7 +1277,7 @@ namespace NrftwLocal
                 try
                 {
                     if (s_charGetter == IntPtr.Zero)
-                        s_charGetter = MethodInfo(typeof(SaveDataManager.Character), "NativeMethodInfoPtr_get_Metadata_Public_get_byref_CharacterMetadata_0");
+                        s_charGetter = MethodInfoPrefix(typeof(SaveDataManager.Character), "NativeMethodInfoPtr_get_Metadata_");
                     IntPtr data = CallRefGetter(s_charGetter, c.Pointer);
                     if (data == IntPtr.Zero) return null;
                     return new CharacterMetadata(IL2CPP.il2cpp_value_box(Il2CppClassPointerStore<CharacterMetadata>.NativeClassPtr, data));
@@ -1288,7 +1294,7 @@ namespace NrftwLocal
                 try
                 {
                     if (s_realmGetter == IntPtr.Zero)
-                        s_realmGetter = MethodInfo(typeof(SaveDataManager.Realm), "NativeMethodInfoPtr_get_Metadata_Public_get_byref_RealmMetadata_0");
+                        s_realmGetter = MethodInfoPrefix(typeof(SaveDataManager.Realm), "NativeMethodInfoPtr_get_Metadata_");
                     IntPtr data = CallRefGetter(s_realmGetter, r.Pointer);
                     if (data == IntPtr.Zero) return null;
                     return new RealmMetadata(IL2CPP.il2cpp_value_box(Il2CppClassPointerStore<RealmMetadata>.NativeClassPtr, data));
