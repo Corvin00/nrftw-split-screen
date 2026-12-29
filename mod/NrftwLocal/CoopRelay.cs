@@ -543,7 +543,7 @@ namespace NrftwLocal
         private void HandleProtocol(int actor, byte[] data)
         {
             _ser ??= new Serializer();
-            var bs = new BitStream(new Il2CppStructArray<byte>(data), data.Length);
+            var bs = new BitStream(new Il2CppStructArray<byte>(data), data.Length, 0);
             for (int guard = 0; guard < 64; guard++)
             {
                 Message msg;
@@ -813,11 +813,21 @@ namespace NrftwLocal
                 return;
             }
             _ser ??= new Serializer();
-            var list = new Il2CppSystem.Collections.Generic.List<DeterministicTickInput>();
+            var list = new List<DeterministicTickInput>();
             try
             {
-                var bs = new BitStream(new Il2CppStructArray<byte>(data), data.Length);
-                DeterministicTickInput.SimpleDeserializeMultiple(_ser, bs, list, null, _inputSize, false);
+                var bs = new BitStream(new Il2CppStructArray<byte>(data), data.Length, 0);
+                bs.Writing = false;
+                // Experimental Quantum 3: QueueLocalInput writes each input via SimpleSerialize(ser, bs, _inputSize, ignoreRpc=true, includeHeader=true)
+                // Layout: PlayerIndex(8) + Tick(32) + Data(_inputSize*8) + RpcFlag(1) + Flags(8) = 49 + 8*_inputSize bits.
+                int inputBits = 8 + 32 + _inputSize * 8 + 1 + 8;
+                int totalBits = data.Length * 8;
+                while (bs.Position + inputBits <= totalBits)
+                {
+                    var inp = new DeterministicTickInput();
+                    inp.SimpleSerialize(_ser, bs, _inputSize, true, true);
+                    list.Add(inp);
+                }
             }
             catch (Exception e)
             {
@@ -1029,16 +1039,18 @@ namespace NrftwLocal
                 if (r != 0) bs.InternalWriteByte(0, 8 - r);
                 int len = bs.Position >> 3;
                 while ((len & 3) != 0) { bs.InternalWriteByte(0, 8); len++; }
-                if (len > DeterministicDeltaCompression.RawInputBufferLength * 4)
+                int maxRawBytes = (_dc._currentInputSet != null ? _dc._currentInputSet.Length : 1024) * 4;
+                if (len > maxRawBytes)
                 {
-                    HookUtil.Log.LogError(L + $"tick {t}: raw blob of {len} bytes > delta buffer ({DeterministicDeltaCompression.RawInputBufferLength * 4} bytes): tick not sent");
+                    HookUtil.Log.LogError(L + $"tick {t}: raw blob of {len} bytes > delta buffer ({maxRawBytes} bytes): tick not sent");
                     return;
                 }
                 byte[] delta;
                 try
                 {
-                    var res = _dc.ComputeDelta(arr, 0, len, t, rawInputLength);
-                    delta = ToManaged(res);
+                    int deltaLen = 0;
+                    var res = _dc.ComputeDeltaNonAlloc(arr, 0, len, t, rawInputLength, out deltaLen);
+                    delta = CopyOut(res, deltaLen);
                 }
                 catch (Exception e)
                 {
@@ -1066,8 +1078,9 @@ namespace NrftwLocal
             _deltaChecks++;
             try
             {
-                _mirror ??= new int[DeterministicDeltaCompression.RawInputBufferLength];
-                var bs = new BitStream(new Il2CppStructArray<byte>(delta), delta.Length);
+                int rawBufLen = _dc?._currentInputSet != null ? _dc._currentInputSet.Length : 1024;
+                _mirror ??= new int[rawBufLen];
+                var bs = new BitStream(new Il2CppStructArray<byte>(delta), delta.Length, 0);
                 int t = (int)bs.ReadUInt(32);
                 int lo = bs.InternalReadByte(8), hi = bs.InternalReadByte(8);
                 int words = lo | (hi << 8);
@@ -1103,7 +1116,7 @@ namespace NrftwLocal
             _selfChecks++;
             try
             {
-                var bs = new BitStream(new Il2CppStructArray<byte>(packet), packet.Length);
+                var bs = new BitStream(new Il2CppStructArray<byte>(packet), packet.Length, 0);
                 var h = new DeterministicTickInputEncodeHeader();
                 h.Serialize(bs);
                 var parts = new List<string>();

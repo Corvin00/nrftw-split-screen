@@ -24,6 +24,7 @@ param(
     [string]$NucleusDir = '',             # default: tools\pc-settings.json, else C:\Games\NucleusCoop
     [switch]$PrepareOnly,
     [switch]$Characters,
+    [switch]$ManualMenu,
     [switch]$FriendlyFire,
     [ValidateRange(0, 600)][int]$JoinDelay = 45,
     [switch]$Restore
@@ -83,15 +84,16 @@ if (Test-Path -LiteralPath $State) { throw "The settings of the previous session
 if (-not [IO.Path]::IsPathRooted($DataStoreBase)) { throw "DataStoreBase must be an absolute path: $DataStoreBase" }
 $base = [IO.Path]::GetFullPath($DataStoreBase).TrimEnd('\')
 if (($base + '\').StartsWith($GameDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'DataStoreBase is inside the game folder: refused.' }
-foreach ($bad in (Join-Path $DefaultLocalLow 'DataStore'), (Get-OfflineCopyDir $DefaultLocalLow)) {
-    if (($base + '\').StartsWith($bad.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "DataStoreBase refused (usual DataStore or offline copy): $base" }
+$forbidden = @(Get-UsualSaveDirNames $DefaultLocalLow | ForEach-Object { Join-Path $DefaultLocalLow $_ }) + @(Get-OfflineCopyDir $DefaultLocalLow)
+foreach ($bad in $forbidden) {
+    if (($base + '\').StartsWith($bad.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "DataStoreBase refused (usual saves or offline copy): $base" }
 }
 for ($n = 1; $n -le $Players; $n++) { if (-not (Test-Path -LiteralPath (Join-Path $base "inst$n"))) { throw "Missing folder: $base\inst$n. Run Install.cmd first." } }
 
 # T-052: co-op is played in a realm of player 1; the mod never creates one for them (they choose it in the game menu).
-if (-not $Characters) {
-    $ver = Get-ChildItem -LiteralPath (Join-Path $base 'inst1') -Directory | Where-Object { $_.Name -match '^\d+$' } | Sort-Object { [int]$_.Name } | Select-Object -Last 1
-    if (-not $ver -or -not (Get-ChildItem -LiteralPath $ver.FullName -File -Filter '*_Realm_*.cerimal')) {
+if (-not $Characters -and -not $ManualMenu) {
+    $hasRealm = @(Get-ChildItem -LiteralPath (Join-Path $base 'inst1') -Recurse -File -Filter '*Realm_*.cerimal' -ErrorAction SilentlyContinue)
+    if ($hasRealm.Count -eq 0) {
         throw 'Player 1 has no realm: run Create-characters.cmd, create a realm in window 1 and enter it once.'
     }
 }
@@ -110,19 +112,20 @@ function Set-Key([string]$text, [string]$section, [string]$key, [string]$value) 
     if ($i -ge 0) { $j = $i + $hdr.Length; return $text.Substring(0, $j) + "`r`n`r`n" + $key + ' = ' + $value + "`r`n" + $text.Substring($j) }
     return $text.TrimEnd() + "`r`n`r`n" + $hdr + "`r`n`r`n" + $key + ' = ' + $value + "`r`n"
 }
-# BepInEx console off (loader setting, left that way): its window belongs to the game process and Nucleus could place it
-# instead of the game's. LogOutput*.log is not affected.
+# BepInEx console off (its window belongs to the game process) and UnityLogListening off (required on Unity 6000.3.30f1
+# where Il2CppInterop GenericMethod::GetMethod fails inside SetupUnityLogging).
 $bepCfg = Join-Path $CfgDir 'BepInEx.cfg'
 if (Test-Path -LiteralPath $bepCfg) {
     $t = [IO.File]::ReadAllText($bepCfg)
-    $t2 = [regex]::Replace($t, '(?s)(\[Logging\.Console\](?:(?!\n\[).)*?\nEnabled = )true', '${1}false')   # without leaving the section
+    $t2 = [regex]::Replace($t, '(?s)(\[Logging\.Console\](?:(?!\n\[).)*?\nEnabled = )true', '${1}false')
+    $t2 = [regex]::Replace($t2, '(?s)(\[Logging\](?:(?!\n\[).)*?\nUnityLogListening = )true', '${1}false')
     if ($t2 -notmatch '(?s)\[Logging\.Disk\](?:(?!\n\[).)*?\nEnabled = true') { throw 'BepInEx.cfg: [Logging.Disk] Enabled must be true (mod logs).' }
-    if ($t2 -ne $t) { [IO.File]::WriteAllText($bepCfg, $t2, (New-Object Text.UTF8Encoding $false)); Write-Output 'BEPINEX_CONSOLE=off' }
+    if ($t2 -ne $t) { [IO.File]::WriteAllText($bepCfg, $t2, (New-Object Text.UTF8Encoding $false)); Write-Output 'BEPINEX_CFG_UPDATED=console:off,unitylog:off' }
 }
 # GUIDs of the characters of each instance, read from the file names (read-only).
 function Get-CharacterIds([int]$n) {
-    @(Get-ChildItem -LiteralPath (Join-Path $base "inst$n") -Recurse -File -Filter '*_Character_*.cerimal' |
-        ForEach-Object { if ($_.Name -match '_Character_([0-9a-fA-F-]{36})\.cerimal$') { $Matches[1].ToLowerInvariant() } } | Sort-Object -Unique)
+    @(Get-ChildItem -LiteralPath (Join-Path $base "inst$n") -Recurse -File -Filter '*Character_*.cerimal' |
+        ForEach-Object { if ($_.Name -match '(?:^|_)Character_([0-9a-fA-F-]{36})\.cerimal$') { $Matches[1].ToLowerInvariant() } } | Sort-Object -Unique)
 }
 $cfgs = @()
 $common = Join-Path $CfgDir 'nrftw.local.cfg'
@@ -134,6 +137,7 @@ for ($n = 1; $n -le $Players; $n++) {
     $cmd = Join-Path $Sess "commands-inst$n.txt"
     $lines = @("# T-041 Nucleus session, instance ${n}: starts the co-op, then the player is in control", 'wait-menu')
     if ($Characters) { $lines = @("# T-049 'characters' session, instance ${n}: no pilot") }
+    elseif ($ManualMenu) { $lines = @("# Manual menu co-op session, instance ${n}: no auto-enter, players choose on the main menu") }
     elseif ($n -eq 1) { $lines += 'select-character coop-last', 'ensure-solo-realm', 'coop-start' }
     else {
         $mine = @(Get-CharacterIds $n)
@@ -147,7 +151,7 @@ for ($n = 1; $n -le $Players; $n++) {
     [IO.File]::WriteAllLines($cmd, $lines, (New-Object Text.UTF8Encoding $false))
     $x = [IO.File]::ReadAllText($cfg)
     foreach ($kv in @(
-        @('General', 'TestAutoContinue', 'true'), @('General', 'TestDriver', $(if ($Characters) { 'false' } else { 'true' })), @('General', 'TestAllowCreateRealm', $(if (-not $Characters -and $n -ge 2) { 'true' } else { 'false' })),   # T-052: entry realm of the guests
+        @('General', 'TestAutoContinue', 'true'), @('General', 'TestDriver', $(if ($Characters -or $ManualMenu) { 'false' } else { 'true' })), @('General', 'TestAllowCreateRealm', $(if (-not $Characters -and -not $ManualMenu -and $n -ge 2) { 'true' } else { 'false' })),   # T-052: entry realm of the guests
         @('General', 'TestCommandsFile', $cmd), @('General', 'TestScreenshotDir', (Join-Path $Sess "shots-inst$n")),
         @('Instance', 'IndependentInput', 'true'), @('Instance', 'GamepadSlot', '-1'), @('Instance', 'InheritMode', 'true'),
         @('Instance', 'DataStoreBase', $base),
@@ -155,7 +159,7 @@ for ($n = 1; $n -le $Players; $n++) {
         @('Coop', 'LocalCoopFriendlyFire', $(if ($FriendlyFire) { 'true' } else { 'false' })),   # same value everywhere
         @('Coop', 'LocalCoopFakeStart', 'false'), @('Coop', 'LocalCoopDiag', 'false'), @('Coop', 'LocalCoopAllowLan', 'false'),
         @('Coop', 'LocalCoopBindAddress', '127.0.0.1'), @('Coop', 'LocalCoopHostAddress', '127.0.0.1'), @('Coop', 'LocalCoopPort', '47015'),
-        @('Coop', 'LocalCoopDistinctCharacterId', 'false'), @('Coop', 'LocalCoopPersistRealm', 'true'), @('Coop', 'LocalCoopRelaySaveDir', ''))) {
+        @('Coop', 'LocalCoopDistinctCharacterId', $(if ($ManualMenu) { 'true' } else { 'false' })), @('Coop', 'LocalCoopPersistRealm', 'true'), @('Coop', 'LocalCoopRelaySaveDir', ''))) {
         $x = Set-Key $x $kv[0] $kv[1] $kv[2]
     }
     [IO.File]::WriteAllText($cfg, $x, (New-Object Text.UTF8Encoding $false))

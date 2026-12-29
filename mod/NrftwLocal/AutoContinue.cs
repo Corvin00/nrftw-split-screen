@@ -49,7 +49,7 @@ namespace NrftwLocal
 
             HookUtil.TryPatch(harmony, "H MainMenuSelectScreen.OnEnterState",
                 () => AccessTools.Method(typeof(MainMenuSelectScreen), nameof(MainMenuSelectScreen.OnEnterState)),
-                typeof(AutoContinue), postfix: nameof(SelectScreenEnter_Postfix));
+                typeof(AutoContinue), prefix: nameof(SelectScreenEnter_Prefix), postfix: nameof(SelectScreenEnter_Postfix));
         }
 
         // 1. Intro: simulates "press any key".
@@ -107,7 +107,20 @@ namespace NrftwLocal
             HookUtil.Log.LogInfo("[NrftwLocal] auto-continue: MainMenuPressStartScreen -> ProceedToPlaymodeSelection (saves loaded)");
         }
 
-        // 4. Main menu.
+        // 4. Main menu (suppress PTR warning modal on experimental builds).
+        private static void SelectScreenEnter_Prefix()
+        {
+            try
+            {
+                if (!MainMenuSelectScreen.s_hasSeenPtrModal)
+                {
+                    MainMenuSelectScreen.s_hasSeenPtrModal = true;
+                    HookUtil.Log.LogInfo("[NrftwLocal] auto-continue: PTR modal suppressed (s_hasSeenPtrModal=true)");
+                }
+            }
+            catch { }
+        }
+
         private static void SelectScreenEnter_Postfix()
         {
             HookUtil.Log.LogInfo("[NrftwLocal] auto-continue: main menu reached (MainMenuSelectScreen.OnEnterState)");

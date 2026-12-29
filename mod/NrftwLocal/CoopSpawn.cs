@@ -48,13 +48,9 @@ namespace NrftwLocal
 
         internal static void InitWalk(Harmony harmony)
         {
-            // Attempt 2: QuantumLocalInputSource.OnPollInput (0x9274400) is never called. The real subscriber of CallbackPollInput is
-            // SessionViewBinding.<Update>b__48_0(CallbackPollInput c) (0x8732A90): Poll(Frame) (0x926C7F0), then the Input is copied
-            // to c+0x30 and IsInputSet (+0x29) = 1 (raw disassembly).
-            HookUtil.TryPatch(harmony, "S2 SessionViewBinding.<Update>b__48_0 (CallbackPollInput subscriber; pilot walk-to-ally: movement input)",
-                () => System.Linq.Enumerable.FirstOrDefault(AccessTools.GetDeclaredMethods(typeof(frameworks.session.SessionViewBinding)),
-                        m => m.Name.Contains("Update") && m.Name.Contains("b__48_0")),
-                typeof(CoopWalk), postfix: nameof(CoopWalk.PollLambda_Postfix));
+            HookUtil.TryPatch(harmony, "S2 QuantumInputHandler.OnPollInputs (pilot walk-to-ally: movement input)",
+                () => AccessTools.Method(typeof(Moon.Forsaken.Inputs.QuantumInputHandler), nameof(Moon.Forsaken.Inputs.QuantumInputHandler.OnPollInputs)),
+                typeof(CoopWalk), postfix: nameof(CoopWalk.OnPollInput_Postfix));
         }
 
         private static int s_offSpawnInfo = -1;
@@ -125,31 +121,28 @@ namespace NrftwLocal
         }
 
         /// <summary>
-        /// Walks through the WorldSpawnPointData assets of the game's resource manager (ResourceManagerStatic and its
-        /// fallback managers): only assets already loaded are read, no loading is triggered here.
+        /// Walks through the WorldSpawnPointData assets of the game's resource manager (RuntimeAssetResolutionContext
+        /// on the experimental build, or ResourceManagerStatic as fallback): only assets already loaded are read,
+        /// no loading is triggered here.
         /// </summary>
         private static bool TryNearestSpawnPoint(QuantumGame game, double hx, double hy, double hz, out long guid, out double dist,
             out double sx, out double sy, out double sz, out int scanned, out string note)
         {
             guid = 0; dist = double.MaxValue; sx = sy = sz = 0; scanned = 0; note = null;
-            var rm = game.ResourceManager?.TryCast<ResourceManagerStatic>();
-            if (rm == null) { note = $"resource manager {(game.ResourceManager == null ? "null" : "not a ResourceManagerStatic")}"; return false; }
-            int managers = 0, entries = 0, unloaded = 0;
-            var seen = new HashSet<long>();
-            for (var cur = rm; cur != null && managers < 4; cur = cur.FallbackResourceManager)
+
+            // Experimental build: game.ResourceManager is RuntimeAssetResolutionContext (__forsaken.dll).
+            var ctx = game.ResourceManager?.TryCast<RuntimeAssetResolutionContext>() ?? RuntimeAssetResolutionContext.s_activeContext;
+            if (ctx != null && ctx.m_assetByGuid != null)
             {
-                managers++;
-                var dict = cur._assets;
-                if (dict == null) continue;
-                var en = dict.GetEnumerator();
+                int entries = 0;
+                var seen = new HashSet<long>();
+                var en = ctx.m_assetByGuid.GetEnumerator();
                 while (en.MoveNext())
                 {
                     entries++;
                     var kv = en.Current;
-                    var entry = kv.Value;
-                    if (entry == null) continue;
-                    var asset = entry.Asset;
-                    if (asset == null) { unloaded++; continue; }
+                    var asset = kv.Value;
+                    if (asset == null) continue;
                     var sp = asset.TryCast<WorldSpawnPointData>();
                     if (sp == null) continue;
                     long g = kv.Key.Value;
@@ -159,8 +152,39 @@ namespace NrftwLocal
                     double d = Math.Sqrt((x - hx) * (x - hx) + (y - hy) * (y - hy) + (z - hz) * (z - hz));
                     if (d < dist) { dist = d; guid = g; sx = x; sy = y; sz = z; }
                 }
+                note = $"RuntimeAssetResolutionContext, {entries} entries";
+                return guid != 0;
             }
-            note = $"{managers} manager(s), {entries} entries, {unloaded} not loaded";
+
+            var rm = game.ResourceManager?.TryCast<ResourceManagerStatic>();
+            if (rm == null) { note = $"resource manager {(game.ResourceManager == null ? "null" : new Il2CppSystem.Object(game.ResourceManager.Pointer).GetIl2CppType().Name)}"; return false; }
+            int managers = 0, sEntries = 0, unloaded = 0;
+            var sSeen = new HashSet<long>();
+            for (var cur = rm; cur != null && managers < 4; cur = cur.FallbackResourceManager)
+            {
+                managers++;
+                var dict = cur._assets;
+                if (dict == null) continue;
+                var en = dict.GetEnumerator();
+                while (en.MoveNext())
+                {
+                    sEntries++;
+                    var kv = en.Current;
+                    var entry = kv.Value;
+                    if (entry == null) continue;
+                    var asset = entry.Asset;
+                    if (asset == null) { unloaded++; continue; }
+                    var sp = asset.TryCast<WorldSpawnPointData>();
+                    if (sp == null) continue;
+                    long g = kv.Key.Value;
+                    if (!sSeen.Add(g)) continue;
+                    scanned++;
+                    double x = Fp(sp.Position.X), y = Fp(sp.Position.Y), z = Fp(sp.Position.Z);
+                    double d = Math.Sqrt((x - hx) * (x - hx) + (y - hy) * (y - hy) + (z - hz) * (z - hz));
+                    if (d < dist) { dist = d; guid = g; sx = x; sy = y; sz = z; }
+                }
+            }
+            note = $"{managers} manager(s), {sEntries} entries, {unloaded} not loaded";
             return guid != 0;
         }
     }
@@ -170,14 +194,13 @@ namespace NrftwLocal
 {
     /// <summary>
     /// T-039b, pilot only (walk-to-ally command, TestDriver): replaces the movement direction of the local player's input
-    /// (Quantum.Input.MovementInputDirection, +0x8; GameplayInputSent, +0x1C) produced by QuantumLocalInputSource.OnPollInput
-    /// (0x9274400), before it goes to the relay: equivalent to a gamepad stick, seen by all clients.
+    /// (Quantum.Input.MovementInputDirection) produced by QuantumInputHandler.OnPollInputs, before it goes to the relay:
+    /// equivalent to a gamepad stick, seen by all clients.
     /// </summary>
     internal static class CoopWalk
     {
         private static volatile bool s_active;
         private static float s_x, s_z;
-        private static int s_offInput = -1;
         internal static long Written;
 
         internal static void Set(float x, float z) { s_x = x; s_z = z; s_active = true; }
@@ -185,24 +208,18 @@ namespace NrftwLocal
 
         internal static void PollLambda_Postfix(Quantum.CallbackPollInput c) => OnPollInput_Postfix(c);
 
-        internal static unsafe void OnPollInput_Postfix(Quantum.CallbackPollInput callback)
+        internal static void OnPollInput_Postfix(Quantum.CallbackPollInput callback)
         {
             if (!s_active || callback == null) return;
             try
             {
-                if (s_offInput < 0)
-                {
-                    s_offInput = HookUtil.FieldOffset(Il2CppClassPointerStore<Quantum.CallbackPollInput>.NativeClassPtr, "<Input>k__BackingField");
-                    HookUtil.Log.LogInfo($"[NrftwLocal] walk: offset CallbackPollInput.Input=0x{s_offInput:X} (dump.cs 0x30)");
-                }
-                if (s_offInput <= 0) { s_active = false; return; }
                 var v = new Photon.Deterministic.FPVector2();
                 v.X = new Photon.Deterministic.FP { RawValue = (long)(s_x * 65536f) };
                 v.Y = new Photon.Deterministic.FP { RawValue = (long)(s_z * 65536f) };
                 Quantum.InputDirectionMagnitude dm = v;
-                byte* input = (byte*)callback.Pointer + s_offInput;
-                *(Quantum.InputDirectionMagnitude*)(input + 0x8) = dm;
-                *(int*)(input + 0x1C) = 1;   // GameplayInputSent
+                var inp = callback.Input;
+                inp.MovementInputDirection = dm;
+                callback.SetInput(inp, callback.Flags);
                 if (++Written == 1) HookUtil.Log.LogInfo($"[NrftwLocal] walk: first movement input written (frame {callback.Frame})");
             }
             catch (Exception e)

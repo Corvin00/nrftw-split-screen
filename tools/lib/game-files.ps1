@@ -28,7 +28,7 @@ function Find-GameDir {
 }
 $script:GameDir       = if ($script:PcSettings -and $script:PcSettings.GameDir) { $script:PcSettings.GameDir } else { Find-GameDir }
 $script:NucleusDirDefault = if ($script:PcSettings -and $script:PcSettings.NucleusDir) { $script:PcSettings.NucleusDir } else { 'C:\Games\NucleusCoop' }
-$script:ExpectedBuildId = '22928553'      # game build for which the plugin's hooks are verified
+$script:ExpectedBuildId = '27657695'      # experimental branch buildid (ported from 22928553)
 function Get-GameBuildId {
     $acf = Join-Path (Split-Path (Split-Path $script:GameDir -Parent) -Parent) 'appmanifest_1371980.acf'
     if (-not (Test-Path -LiteralPath $acf)) { return '' }

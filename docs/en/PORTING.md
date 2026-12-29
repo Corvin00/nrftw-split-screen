@@ -1,8 +1,8 @@
 # Adapting the mod to another game version
 
-The mod supports one version of the game: **buildid 22928553**. After a game update, the scripts refuse to start. This is on purpose: hooks made for another version could damage co-op saves.
+The mod supports one version of the game: **buildid 27657695** (Steam `experimental` branch, Build `37081`, Unity `6000.3.30f1`). After a game update, the scripts refuse to start. This is on purpose: hooks made for another version could damage co-op saves.
 
-**This procedure has never been carried out in full**: no update has been published since the project started. It is based on how the code works.
+This procedure was carried out for the port from April buildid `22928553` to experimental buildid `27657695` (`SavesPath` / `SavesPTR*`, `MoonInput` + per-slot XInput via `Router.UpdatePlatforms`, merged `Quantum.Engine.dll` / `SimpleSerialize`, `RuntimeAssetResolutionContext`, `UnityLogListening = false`).
 
 ## What depends on the game version
 

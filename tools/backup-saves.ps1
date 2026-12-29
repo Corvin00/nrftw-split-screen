@@ -18,7 +18,11 @@ $dest = Join-Path $root ("{0}-{1}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $Lab
 New-Item -ItemType Directory -Force $dest | Out-Null
 
 $offlineName = 'NrftwLocal-Offline'
-foreach ($d in 'Saves', 'DataStore', $offlineName) {
+$usualNames = @('Saves', 'DataStore')
+if (Test-Path -LiteralPath $src -PathType Container) {
+    $usualNames += @(Get-ChildItem -LiteralPath $src -Directory -Filter 'SavesPTR*' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name })
+}
+foreach ($d in ($usualNames + @($offlineName))) {
     $p = Join-Path $src $d
     if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $dest -Recurse -Force }
 }
@@ -36,7 +40,7 @@ function Get-Manifest([string]$Dir, [string]$Copy) {
     })
 }
 
-$manifest = @(Get-Manifest (Join-Path $dest 'Saves') '') + @(Get-Manifest (Join-Path $dest 'DataStore') '')
+$manifest = @(foreach ($d in $usualNames) { Get-Manifest (Join-Path $dest $d) '' })
 $manifest | Export-Csv (Join-Path $dest 'manifest.csv') -NoTypeInformation -Encoding UTF8
 $offDir = Join-Path $dest $offlineName
 if (Test-Path -LiteralPath $offDir) {

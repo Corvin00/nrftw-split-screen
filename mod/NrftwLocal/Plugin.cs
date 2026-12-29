@@ -22,7 +22,7 @@ namespace NrftwLocal
     {
         public const string PluginGuid = "nrftw.local";
         public const string PluginName = "NrftwLocal";
-        public const string PluginVersion = "0.9.12";
+        public const string PluginVersion = "0.9.13";
 
         internal static Plugin Instance { get; private set; }
 

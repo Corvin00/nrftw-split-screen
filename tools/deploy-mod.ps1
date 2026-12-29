@@ -33,3 +33,13 @@ foreach ($f in $files) {
 }
 $h = (Get-FileHash -LiteralPath (Join-Path $dest $dll.Name) -Algorithm SHA256).Hash
 Write-Host "Plugin deployed ($($dll.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')), sha256 $h)."
+# Unity 6000.3+ (experimental build): ensure UnityLogListening = false in BepInEx.cfg so chainloader succeeds.
+$bepCfg = Join-Path $GameDir 'BepInEx\config\BepInEx.cfg'
+if (Test-Path -LiteralPath $bepCfg -PathType Leaf) {
+    $bt = [IO.File]::ReadAllText($bepCfg)
+    $bt2 = [regex]::Replace($bt, '(?s)(\[Logging\](?:(?!\n\[).)*?\nUnityLogListening\s*=\s*)true', '${1}false')
+    if ($bt2 -ne $bt) {
+        [IO.File]::WriteAllText($bepCfg, $bt2, (New-Object Text.UTF8Encoding $false))
+        Write-Host 'Updated BepInEx.cfg: UnityLogListening = false (required for Unity 6000.3+).'
+    }
+}

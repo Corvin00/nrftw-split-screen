@@ -12,12 +12,52 @@
 $script:OverridesFileName = 'config_overrides.csv'
 $script:OfflineMarker     = '# nrftw-local offline'          # start of line 2 of our file
 $script:ForeignBackupExt  = '.nrftw-bak'                     # copy of a foreign file overwritten with -Force
-$script:BuildFolderName   = '29466'                          # build folder added by the game under DataStore
+$script:BuildFolderName   = '37081'                          # build folder added by the game under SavesPath
 $script:DefaultLocalLow   = Join-Path $env:USERPROFILE 'AppData\LocalLow\Moon Studios\NoRestForTheWicked'
 
 # Separate copy of the DataStore for offline play (D-005): <LocalLow>\NrftwLocal-Offline\DataStore.
 $script:OfflineCopyParent = 'NrftwLocal-Offline'
 function Get-OfflineCopyDir([string]$LocalLow) { Join-Path (Join-Path $LocalLow $script:OfflineCopyParent) 'DataStore' }
+
+# Usual save folder names under LocalLow: Saves, DataStore, and any PTR save folder (e.g. SavesPTR202611).
+function Get-UsualSaveDirNames([string]$LocalLow) {
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($n in 'Saves', 'DataStore') { $names.Add($n) }
+    if ($LocalLow -and (Test-Path -LiteralPath $LocalLow -PathType Container)) {
+        Get-ChildItem -LiteralPath $LocalLow -Directory -Filter 'SavesPTR*' -ErrorAction SilentlyContinue |
+            Sort-Object Name | ForEach-Object { if (-not $names.Contains($_.Name)) { $names.Add($_.Name) } }
+    }
+    return ,$names.ToArray()
+}
+
+# Active real save root under LocalLow (newest SavesPTR* if present on experimental builds, else DataStore).
+function Get-ActiveRealSaveDir([string]$LocalLow) {
+    if ($LocalLow -and (Test-Path -LiteralPath $LocalLow -PathType Container)) {
+        $ptr = Get-ChildItem -LiteralPath $LocalLow -Directory -Filter 'SavesPTR*' -ErrorAction SilentlyContinue |
+               Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($ptr) { return $ptr.FullName }
+    }
+    return Join-Path $LocalLow 'DataStore'
+}
+
+# Unity 6000.3+ (experimental build): BepInEx.Unity.IL2CPP 6.0.0-be.794 throws GenericMethod::GetMethod
+# inside IL2CPPChainloader.SetupUnityLogging() unless [Logging] UnityLogListening = false.
+function Ensure-BepInExUnityLogOff([string]$Game = $script:GameDir) {
+    $cfgDir = Join-Path $Game 'BepInEx\config'
+    $bepCfg = Join-Path $cfgDir 'BepInEx.cfg'
+    if (-not (Test-Path -LiteralPath $bepCfg -PathType Leaf)) {
+        New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+        [IO.File]::WriteAllText($bepCfg, "[Logging]`r`nUnityLogListening = false`r`n", (New-Object Text.UTF8Encoding $false))
+        return $true
+    }
+    $t = [IO.File]::ReadAllText($bepCfg)
+    $t2 = [regex]::Replace($t, '(?s)(\[Logging\](?:(?!\n\[).)*?\nUnityLogListening\s*=\s*)true', '${1}false')
+    if ($t2 -ne $t) {
+        [IO.File]::WriteAllText($bepCfg, $t2, (New-Object Text.UTF8Encoding $false))
+        return $true
+    }
+    return $false
+}
 
 # Sorted list "relative path <TAB> size <TAB> SHA256" of the files of a folder (comparison of copies).
 function Get-TreeDigest([string]$Dir) {

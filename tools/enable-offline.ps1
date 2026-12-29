@@ -49,7 +49,7 @@ if (@($choices).Count -gt 1) {
     throw "-InitOfflineCopy, -DataStorePath and -UseRealDataStore exclude each other: give only one."
 }
 $copyDir = Get-OfflineCopyDir $LocalLowPath
-$realDS  = Join-Path $LocalLowPath 'DataStore'
+$realDS  = Get-ActiveRealSaveDir $LocalLowPath
 $dsKind  = ''
 if ($InitOfflineCopy) {
     if (Test-Path -LiteralPath $copyDir) {
@@ -80,8 +80,9 @@ if ($InitOfflineCopy) {
         $DataStorePath = Join-Path (Get-Location).ProviderPath $DataStorePath
     }
     $full = [IO.Path]::GetFullPath($DataStorePath).TrimEnd('\', '/')
-    if ((Split-Path $full -Leaf) -eq $BuildFolderName) {
-        Write-Host "Warning: the path ends with the build folder '$BuildFolderName'. The game adds it itself; it is removed: $(Split-Path $full -Parent)" -ForegroundColor Yellow
+    $leaf = Split-Path $full -Leaf
+    if ($leaf -eq $BuildFolderName -or $leaf -match '^\d{5}$') {
+        Write-Host "Warning: the path ends with the build folder '$leaf'. The game adds it itself; it is removed: $(Split-Path $full -Parent)" -ForegroundColor Yellow
         $full = (Split-Path $full -Parent).TrimEnd('\', '/')
     }
     if (-not (Test-Path -LiteralPath $full -PathType Container)) {
@@ -152,7 +153,7 @@ $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add('Path,Configuration,Override')
 $lines.Add("$OfflineMarker $stamp")
 $lines.Add("$prefix,ForceOfflineMode,true")
-if ($dsValue) { $lines.Add("$prefix,DataStorePath,$dsValue") }
+if ($dsValue) { $lines.Add("$prefix,SavesPath,$dsValue") }
 $text = ($lines -join "`r`n") + "`r`n"
 [IO.File]::WriteAllText($csv, $text, (New-Object System.Text.UTF8Encoding($false)))
 
@@ -201,7 +202,7 @@ Write-Host "  Path prefix : $prefix (game dataPath: $(Get-GameDataPath))"
 if ($dsValue) {
     Write-Host "  DataStore   : $dsValue (${dsKind}: progress separate from the online progress)"
 } else {
-    Write-Host "  DataStore   : $(Join-Path $LocalLowPath 'DataStore') (usual folder: the game writes to it directly)"
+    Write-Host "  DataStore   : $realDS (usual folder: the game writes to it directly)"
 }
 if ($pluginWarn) { Write-Host "  Plugin      : WARNING, $pluginMsg" -ForegroundColor Yellow }
 else { Write-Host "  Plugin      : $pluginMsg" }

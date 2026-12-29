@@ -144,7 +144,8 @@ namespace NrftwLocal
                 string persistent = OfflineGate.SafePersistentPath();
                 string dataPath = OfflineGate.SafeDataPath();
                 bool? offline = OfflineGate.ReadCsvBool("ForceOfflineMode", dataPath, persistent);
-                string csvDs = OfflineGate.ReadCsvString("DataStorePath", dataPath, persistent);
+                string csvDs = OfflineGate.ReadCsvString("SavesPath", dataPath, persistent)
+                               ?? OfflineGate.ReadCsvString("DataStorePath", dataPath, persistent);
 
                 if (offline != true)
                 {
@@ -153,17 +154,30 @@ namespace NrftwLocal
                 }
                 string baseDir = (DataStoreBase?.Value ?? "").Trim();
                 string baseSrc = "DataStoreBase (cfg d'instance)";
-                if (baseDir.Length == 0) { baseDir = (csvDs ?? "").Trim(); baseSrc = "DataStorePath of config_overrides.csv"; }
-                if (baseDir.Length == 0) { s_refusal = "neither DataStoreBase nor DataStorePath in the CSV: refusing to fall back to the usual DataStore"; return; }
+                if (baseDir.Length == 0) { baseDir = (csvDs ?? "").Trim(); baseSrc = "SavesPath of config_overrides.csv"; }
+                if (baseDir.Length == 0) { s_refusal = "neither DataStoreBase nor SavesPath in the CSV: refusing to fall back to the usual saves"; return; }
                 if (!Path.IsPathRooted(baseDir)) { s_refusal = $"relative base refused: {baseDir} ({baseSrc})"; return; }
 
                 string target = Norm(Path.Combine(baseDir, "inst" + Number));
+                string persistentNorm = Norm(persistent);
                 string habitual = Norm(Path.Combine(persistent, "DataStore"));
+                string habitualSaves = Norm(Path.Combine(persistent, "Saves"));
                 string offlineCopy = Norm(Path.Combine(persistent, "NrftwLocal-Offline", "DataStore"));
                 string game = Norm(Paths.GameRootPath);
 
-                if (Same(target, habitual) || Under(target, habitual))
-                { s_refusal = $"{target} is (or is inside) the usual DataStore"; return; }
+                bool isPtrSave = false;
+                if (Under(target, persistentNorm))
+                {
+                    string rel = target.Substring(persistentNorm.Length + 1);
+                    int sep = rel.IndexOf('\\');
+                    string top = sep >= 0 ? rel.Substring(0, sep) : rel;
+                    isPtrSave = top.StartsWith("SavesPTR", StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (Same(target, habitual) || Under(target, habitual) ||
+                    Same(target, habitualSaves) || Under(target, habitualSaves) ||
+                    isPtrSave)
+                { s_refusal = $"{target} is (or is inside) the usual saves folder"; return; }
                 if (Same(target, offlineCopy))
                 { s_refusal = $"{target} is the offline copy itself"; return; }
                 if (Same(target, game) || Under(target, game))
@@ -205,7 +219,7 @@ namespace NrftwLocal
         {
             try
             {
-                if (key != "DataStorePath") return true;
+                if (key != "SavesPath" && key != "DataStorePath") return true;
                 if (s_target == null) return true; // refusal: M6b blocks the initialization
                 __result = s_target;
                 if (System.Threading.Interlocked.Exchange(ref s_firstCall, 1) == 0)
@@ -215,18 +229,18 @@ namespace NrftwLocal
             catch { return true; }
         }
 
-        private static bool ExecuteInit_Prefix(string dataStoreOverride)
+        private static bool ExecuteInit_Prefix(string savesPathOverride)
         {
             try
             {
-                string got = dataStoreOverride == null ? null : Norm(dataStoreOverride);
+                string got = savesPathOverride == null ? null : Norm(savesPathOverride);
                 if (s_target != null && got != null && Same(got, s_target))
                 {
                     if (System.Threading.Interlocked.Exchange(ref s_checkLogged, 1) == 0)
                         HookUtil.Log.LogInfo($"[NrftwLocal] M6b instance {Number}: save initialization on {got} (verified)");
                     return true;
                 }
-                string why = s_target == null ? RefusalReason : $"received path {got ?? "null (usual DataStore)"} instead of {s_target}";
+                string why = s_target == null ? RefusalReason : $"received path {got ?? "null (usual saves)"} instead of {s_target}";
                 Abort($"M6 REFUSED save initialization blocked: {why}");
                 return false;
             }
