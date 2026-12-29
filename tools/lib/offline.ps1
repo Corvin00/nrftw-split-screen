@@ -27,7 +27,7 @@ function Get-UsualSaveDirNames([string]$LocalLow) {
         Get-ChildItem -LiteralPath $LocalLow -Directory -Filter 'SavesPTR*' -ErrorAction SilentlyContinue |
             Sort-Object Name | ForEach-Object { if (-not $names.Contains($_.Name)) { $names.Add($_.Name) } }
     }
-    return ,$names.ToArray()
+    return $names.ToArray()
 }
 
 # Active real save root under LocalLow (newest SavesPTR* if present on experimental builds, else DataStore).
